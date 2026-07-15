@@ -1,0 +1,1291 @@
+### sample pod yaml file for teaching purpose
+apiVersion: v1
+
+kind: Pod
+
+metadata:
+  name: nginx-pod
+
+spec:
+  containers:
+  - name: nginx
+    image: nginx
+    containerport: 80
+
+### sample deployment yaml file for teaching purpose
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: nginx-deployment
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: nginx
+
+  template:
+    metadata:
+      labels:
+        app: nginx
+
+    spec:
+      containers:
+      - name: nginx
+        image: nginx
+
+### sample clusterip service yaml file for teaching purpose
+
+apiVersion: v1
+
+kind: Service # difference between service and deployment
+
+metadata:
+  name: mysql-internal-service # This name becomes the local DNS address!
+
+spec:
+  # type: ClusterIP (Omitted because it's the default)
+  selector:
+    app: mysql-db # 4. Matches the Pod label exactly!
+  ports:
+    - port: 3306       # Other Pods inside the cluster will call this port
+      targetPort: 3306 # Routes directly to containerPort 3306 inside the MySQL Pod
+
+
+## combining a clusterip service and deployment together for teaching purpose
+# service.yaml
+apiVersion: v1
+
+kind: Service # difference between service and deployment
+
+metadata:
+  name: mysql-internal-service # This name becomes the local DNS address!
+
+spec:
+  # type: ClusterIP (Omitted because it's the default)
+  selector:
+    app: mysql-db # 4. Matches the Pod label exactly!
+  ports:
+    - port: 3306       # Other Pods inside the cluster will call this port
+      targetPort: 3306 # Routes directly to containerPort 3306 inside the MySQL Pod
+
+# type: ClusterIP # This is the default, but it's good to be explicit for teaching purposes. It means the service is only accessible within the cluster.
+
+# - deployment.yaml
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: mysql-deployment
+
+spec:
+  replicas: 1 # Standard for single databases to prevent file locks
+  
+  selector:
+    matchLabels:
+      app: mysql-db # 1. The Deployment searches for this label
+  
+  template:
+    metadata:
+      labels:
+        app: mysql-db # 2. The Pod is stamped with this label
+    
+    spec:
+      containers:
+      - name: mysql
+        image: mysql:8.0
+        ports:
+        - containerPort: 3306 # 3. The port MySQL listens on inside the container
+        env:
+        # Mandatory environment variables for MySQL initialization
+        - name: MYSQL_ROOT_PASSWORD
+          value: "SuperSecretPassword123" 
+        - name: MYSQL_DATABASE
+          value: "school_db"
+
+# kubectl apply -f mysql-deployment.yml
+# kubectl apply -f mysql-service.yml
+
+# ---- when you check services, you will see 2. One named "kubernetes" 
+It is the default service that Kubernetes creates for you(You can access it via the cluster's internal DNS nor can you delete it). The other is the one you just created called "mysql-internal-service".
+It's the internal API server endpoint that allows components inside the cluster (and your kubectl commands) to communicate with the Kubernetes control plane.
+You will always see the kubernetes service in every cluster — Minikube, Killercoda, EKS, everywhere. Just ignore it, it's supposed to be there.
+You can also see the ClusterIP address that Kubernetes assigned to your service. This is the internal IP address that other Pods in the cluster will use to reach your MySQL database.
+#----- verify everything is running
+# kubectl get deployments
+# kubectl get pods
+# kubectl get svc
+
+#-------prove that service is successfully mapping to the mysql pod by looking at the endpoints
+# kubectl get endpoints mysql-internal-service
+
+#-------- teaching point: how to connect to the mysql database from another pod using the service name as the hostname and port 3306
+# kubectl run -it --rm --image=mysql:8.0 mysql-client -- mysql -h mysql-internal-service -P 3306 -u root -p
+
+# Inside the mysql client, run:
+# SHOW DATABASES; # should show school_db
+
+
+
+### sample nodeport yaml file for teaching purpose
+apiVersion: v1
+
+kind: Service
+
+metadata:
+  name: web-external-service
+
+spec:
+  type: NodePort # 4. Tells Kubernetes to open an external port
+  selector:
+    app: web-frontend # 5. Connects to the deployment Pods
+
+  ports:
+    - port: 80          # The internal cluster service port (ClusterIP)
+      targetPort: 80    # Routes directly to containerPort 80 inside the Pods
+      nodePort: 31555   # 6. OPTIONAL: You can pick a fixed port between 30000-32767
+
+## combining a nodeport service and deployment together for teaching purpose
+# service.yaml
+apiVersion: apps/v1
+
+kind: Service
+
+metadata:
+  name: web-external-service
+
+spec:
+  type: NodePort # 4. Tells Kubernetes to open an external port
+  selector:
+    app: web-frontend # 5. Connects to the deployment Pods
+
+  ports:
+    - port: 80          # The internal cluster service port (ClusterIP)
+      targetPort: 80    # Routes directly to containerPort 80 inside the Pods
+      nodePort: 31555   # 6. OPTIONAL: You can pick a fixed port between 30000-32767
+
+# deployment.yaml
+
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: web-deployment
+
+spec:
+  replicas: 2
+
+  selector:
+    matchLabels:
+      app: web-frontend # 1. The selector badge
+  
+  template:
+    metadata:
+      labels:
+        app: web-frontend # 2. Stamped on the Pods
+    
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:latest
+        ports:
+        - containerPort: 80 # 3. Port inside the container
+
+# node port architecture
+
+#------
+# INTERNET
+#     |
+#     | port 31555 (NodePort - external traffic)
+#     |
+# NODE (EC2 instance)
+#     |
+#     | port 80 (ClusterIP - internal routing)
+#     |
+# FRONTEND POD
+#     |
+#     | port 5000 (ClusterIP only - internal)
+#     |
+# BACKEND POD
+#     |
+#     | port 3306 (ClusterIP only - internal)
+#     |
+# MYSQL POD
+#
+
+# web-external-service (ONE service, TWO access methods)
+# ├── port 80     → internal pods talk to each other through this
+# └── port 31555  → external traffic comes in through this
+
+
+# kubectl apply -f web-deployment.yml
+# kubectl apply -f web-nodeport-service.yml
+
+# --- If they are practicing in Minikube:Since Minikube acts like a virtual node on their laptop, they can run this command to find the direct URL instantly:
+#minikube service web-external-service --url 
+
+# It will output something like http://127.0.0.1:31555. Pasting that into Chrome will load the Nginx welcome page.
+
+# --- If they are practicing on Killercoda:
+# Killercoda also has a "Traffic Port Accessor" button at the top of the terminal.
+# Click it, enter port 31555, and it will open the app directly in your browser.
+
+
+# If they are practicing on an AWS EC2 instance:
+# - They run kubectl get svc web-external-service to confirm port 31555 is open.
+# - They grab their EC2 instance's Public IP (e.g., 54.210.85.17)
+# - They open a browser and type: http://54.210.85.17:31555
+# - Remind them: They must allow port 31555 in their AWS EC2 Security Group inbound rules for it to load!
+
+### sample loadbalancer yaml file for teaching purpose
+
+apiVersion: apps/v1
+
+kind: Service
+
+metadata:
+  name: public-service
+
+spec:
+  type: LoadBalancer # Tells Kubernetes to call the Cloud Provider's API
+  selector:
+    app: web-cloud   # Connects to our 3 deployment Pods
+
+  ports:
+    - port: 80       # The public port people type into their browsers (No weird numbers!)
+      targetPort: 80 # The port inside our Nginx containers
+
+# combining a loadbalancer service and deployment together for teaching purpose
+# service.yaml
+apiVersion: apps/v1
+
+kind: Service
+
+metadata:
+  name: public-service
+
+spec:
+  type: LoadBalancer # Tells Kubernetes to call the Cloud Provider's API
+  selector:
+    app: web-cloud   # Connects to our 3 deployment Pods
+
+  ports:
+    - port: 80       # The public port people type into their browsers (No weird numbers!)
+      targetPort: 80 # The port inside our Nginx containers
+
+
+# deployment.yaml
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: cloud-app
+
+spec:
+  replicas: 3 # Let's spin up 3 copies across our cloud servers
+
+  selector:
+    matchLabels:
+      app: web-cloud
+
+  template:
+    metadata:
+      labels:
+        app: web-cloud
+
+    spec:
+      containers:
+      - name: web-container
+        image: nginx:latest
+        ports:
+        - containerPort: 80
+
+# ---- get the external IP assigned by the cloud provider after applying the service
+# kubectl get svc public-service
+
+
+### sample configmap yaml file for teaching purpose
+# configmap.yaml
+apiVersion: v1
+
+kind: ConfigMap
+
+metadata:
+  name: app-config
+
+data:
+  DB_HOST: mysql-service
+  APP_ENV: production
+  APP_PORT: "8080"
+
+
+# ---- combining configmap with deployment for teaching purpose
+# deployment.yaml
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: mysql-deployment
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: mysql
+
+  template:
+    metadata:
+      labels:
+        app: mysql
+
+    spec:
+      containers:
+      - name: mysql
+        image: mysql:8.0
+        ports:
+        - containerPort: 3306
+        
+        env:
+        - name: MYSQL_ROOT_PASSWORD
+          value: "rootpassword"
+        - name: MYSQL_DATABASE
+          value: "mydb"
+        
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: app-config        # name of the ConfigMap
+              key: DB_HOST            # key inside the ConfigMap
+        
+        - name: APP_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: APP_ENV
+        
+        - name: APP_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: APP_PORT
+
+# Or a shorter way to reference all ConfigMap values at once:
+        envFrom:
+        - configMapRef:
+            name: app-config        # pulls ALL values from ConfigMap at once
+
+# configmap.yaml
+apiVersion: v1
+
+kind: ConfigMap
+
+metadata:
+  name: app-config
+
+data:
+  DB_HOST: mysql-service
+  APP_ENV: production
+  APP_PORT: "8080"
+
+# service.yaml
+apiVersion: v1
+
+kind: Service
+
+metadata:
+  name: mysql-service
+
+spec:
+  selector:
+    app: mysql
+  
+  ports:
+  - protocol: TCP
+    port: 3306
+    targetPort: 3306
+  
+  type: ClusterIP
+
+# ---  Service name matches ConfigMap DB_HOST
+
+# ConfigMap:              Service:
+# DB_HOST: mysql-service  name: mysql-service
+#         ↑                     ↑
+#         must match exactly!
+
+# --- Service selector matches Deployment label
+
+# Service:                Deployment template:
+# selector:               labels:
+#   app: mysql      =       app: mysql
+#         ↑                       ↑
+#         must match exactly!
+
+# --- Service port matches container port
+
+# Service:                Deployment:
+# targetPort: 3306   =    containerPort: 3306
+#         ↑                       ↑
+#         must match exactly!
+
+### architecture
+
+# ConfigMap
+#   DB_HOST: mysql-service
+#           ↓
+#           ↓ app uses this hostname to find database
+#           ↓
+# Service (mysql-service)
+#   selector: app: mysql  →  finds Pods with label app: mysql
+#   port: 3306            →  listens on port 3306
+#           ↓
+#           ↓ forwards traffic to
+#           ↓
+# Deployment Pods (label: app: mysql)
+#   └── mysql container (port: 3306)
+
+# # 1. configmap first
+# kubectl apply -f app-config.yaml
+
+# # 2. deployment second
+# kubectl apply -f mysql-deployment.yaml
+
+# # 3. service last
+# kubectl apply -f mysql-service.yaml
+
+# # 4. verify everything is running
+# kubectl get configmaps
+# kubectl get deployments
+# kubectl get services
+# kubectl get pods
+# kubectl describe configmap app-config
+
+### sample secret yaml file for teaching purpose
+# Encode credentials first using base64
+echo -n "rootpassword" | base64    # cm9vdHBhc3N3b3Jk
+echo -n "flaskuser" | base64       # Zmxhc2t1c2Vy
+echo -n "flaskpassword" | base64   # Zmxhc2twYXNzd29yZA==
+echo -n "mydb" | base64            # bXlkYg==
+
+# secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysql-secret
+type: Opaque
+data:
+  MYSQL_ROOT_PASSWORD: cm9vdHBhc3N3b3Jk    # base64 encoded
+  MYSQL_USER: Zmxhc2t1c2Vy                  # base64 encoded
+  MYSQL_PASSWORD: Zmxhc2twYXNzd29yZA==      # base64 encoded
+  MYSQL_DATABASE: bXlkYg==                  # base64 encoded
+
+
+# ----- combining of secret, configmap, deployment and service for teaching purpose
+#
+# secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mysql-secret
+type: Opaque
+data:
+  MYSQL_ROOT_PASSWORD: cm9vdHBhc3N3b3Jk    # base64 encoded
+  MYSQL_USER: Zmxhc2t1c2Vy                  # base64 encoded
+  MYSQL_PASSWORD: Zmxhc2twYXNzd29yZA==      # base64 encoded
+  MYSQL_DATABASE: bXlkYg==  
+
+# configmap.yaml
+apiVersion: v1
+
+kind: ConfigMap
+
+metadata:
+  name: app-config
+
+data:
+  DB_HOST: mysql-service
+  APP_ENV: production
+  APP_PORT: "8080"
+
+# deployment.yaml
+
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+  name: mysql-deployment
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: mysql
+
+  template:
+    metadata:
+      labels:
+        app: mysql
+
+    spec:
+      containers:
+      - name: mysql
+        image: mysql:8.0
+        ports:
+        - containerPort: 3306
+        
+        env:
+        - name: MYSQL_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret      # name of the Secret
+              key: MYSQL_ROOT_PASSWORD # key inside the Secret
+
+        - name: MYSQL_DATABASE
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret      # name of the Secret
+              key: MYSQL_DATABASE  
+              
+        - name: MYSQL_USER
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret
+              key: MYSQL_USER
+
+        - name: MYSQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret
+              key: MYSQL_PASSWORD
+
+        
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: app-config        # name of the ConfigMap
+              key: DB_HOST            # key inside the ConfigMap
+        
+        - name: APP_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: APP_ENV
+        
+        - name: APP_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: APP_PORT
+
+# Or simply after ContainerPort
+        envFrom:
+        - configMapRef:
+            name: app-config       # pulls non-sensitive data
+        - secretRef:
+            name: mysql-secret 
+
+
+# service.yaml
+apiVersion: v1
+
+kind: Service
+
+metadata:
+  name: mysql-service
+
+spec:
+  selector:
+    app: mysql
+  
+  ports:
+  - protocol: TCP
+    port: 3306
+    targetPort: 3306
+  
+  type: ClusterIP
+
+## Choose only the commands that consern you
+# # 1. secret first
+# kubectl apply -f mysql-secret.yaml
+
+# # 2. configmap second
+# kubectl apply -f app-config.yaml
+
+# # 3. mysql deployment third
+# kubectl apply -f mysql-deployment.yaml
+
+# # 4. mysql service fourth
+# kubectl apply -f mysql-service.yaml
+
+# # # 5. flask deployment fifth
+# # kubectl apply -f flask-deployment.yaml
+
+# # # 6. flask service last
+# # kubectl apply -f flask-service.yaml
+
+# # verify everything is running
+# kubectl get all
+
+
+
+
+
+
+### sample emptydir volume file
+apiVersion: v1
+
+kind: Pod
+
+metadata:
+  name: volume-demo
+
+spec:
+  containers:
+  - name: nginx
+
+    image: nginx
+
+    volumeMounts: #Connects volume to container.
+    - mountPath: /data #means Volume appears as /data folder inside container
+      name: app-storage
+
+  volumes: #Defines storage.
+  - name: app-storage #Volume name.
+    emptyDir: {} #Volume type.
+     sizeLimit: 500Mi
+     
+## sample persisten volume claim file
+apiVersion: v1
+
+kind: PersistentVolumeClaim
+
+metadata:
+  name: mysql-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  resources:
+    requests:
+      storage: 5Gi
+
+#### MOUNTING PVC INTO deployment yaml file or any other file
+spec:
+
+  containers:
+
+  - name: mysql
+
+    image: mysql
+
+    volumeMounts:
+    - mountPath: /var/lib/mysql #This is the path inside the container where the volume will be mounted.
+      name: mysql-storage  # ← [B] must match volume name below
+
+  volumes:
+
+  - name: mysql-storage # ← [B] connects volumeMount to PVC
+
+    persistentVolumeClaim:
+      claimName: mysql-pvc    # ← [A] must match PVC name above
+
+
+## How to deploy with PVC
+# 1) kubectl apply -f pvc.yml            # 1. storage must exist first
+# 2) kubectl apply -f secret.yml         # 2. secrets must exist before deployment
+# 3) kubectl apply -f configmap.yml      # 3. configmap must exist before deployment
+# 4) kubectl apply -f deployment.yml     # 4. deployment needs pvc, secret, configmap ready
+# 5) kubectl apply -f service.yml        # 5. service last, it just points to the pods
+
+#anything that is REFERENCED by another file must be deployed FIRST
+
+# pvc        → referenced by deployment (claimName)
+# secret     → referenced by deployment (secretRef)
+# configmap  → referenced by deployment (configMapRef)
+# deployment → referenced by service (selector/labels)
+# service    → not referenced by anyone, always last
+
+
+
+
+
+
+
+
+### sample liveness probe script
+livenessProbe:
+
+  httpGet: #Send HTTP Request
+    path: /health # Path on your app to check if it's alive that's http://application/health
+    port: 80 # Port application is listening on
+
+  initialDelaySeconds: 10 # Wait 10 seconds before checking. Important because applications need startup time.
+
+  periodSeconds: 5 # Runs health check every 5 seconds.
+
+update the github url:
+
+
+
+
+
+
+#### Read this thoroughtly before ingress class
+
+can i still use approach in case each container had it's own load balancer service and you use route 53 to do this?
+
+Yes, you absolutely can! If you configure each container/deployment with its own type: LoadBalancer service, AWS will automatically spin up a completely independent Network Load Balancer (NLB) or Classic Load Balancer for each service.
+
+At that point, Route 53 becomes the "traffic cop" instead of an Ingress Controller.
+
+However, there is a major catch with how URLs work if you use Route 53 for this.
+
+How Route 53 Handles It (The Limitation)
+Route 53 is a DNS server, which means it only understands domain names (like example.com), not paths (like /contact). It has no idea what comes after the slash.
+
+If you have two separate load balancers, you cannot configure Route 53 to send [example.com/](https://example.com/) to LB #1 and [example.com/contact](https://example.com/contact) to LB #2.
+
+Instead, you have to split them using Subdomains:
+
+example.com (Points to Main App Load Balancer)
+
+contact.example.com (Points to Contact App Load Balancer)
+
+How you would set this up:
+Change the Service Types:
+In your manifests, you change both services to type: LoadBalancer.
+
+YAML
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-service
+spec:
+  type: LoadBalancer # Tells AWS to spin up a dedicated LB
+  ports:
+  - port: 80
+    targetPort: 5678
+  selector:
+    app: main-app
+Get the AWS Load Balancer URLs:
+Kubernetes will give you two completely different external AWS addresses:
+
+main-service → a111111-xxx.amazonaws.com
+
+contact-service → b222222-yyy.amazonaws.com
+
+Configure Route 53:
+You create two distinct Alias A Records in Route 53:
+
+Record example.com → points to a111111-xxx.amazonaws.com
+
+Record contact.example.com → points to b222222-yyy.amazonaws.com
+
+💰 Summary: Ingress vs. Multiple Load Balancers
+While the multi-load-balancer approach works perfectly fine, most teams avoid it for two reasons:
+
+Cost: AWS charges you for every Load Balancer you spin up. If you have 10 micro-services, 10 type: LoadBalancer services will cost you 10x more than 1 Ingress sharing a single ALB.
+
+URL Structure: If you strictly want the clean [example.com/contact](https://example.com/contact) layout, you must use the Ingress approach. If you are totally fine with contact.example.com, then the multiple Route 53 records approach works beautifully.
+
+
+so on the main-app , when i click contact, it takes me to a subdomain like contact.example.com?
+Yes, you've got it exactly right!
+
+If you use Route 53 with multiple type: LoadBalancer services, clicking the "Contact Us" link on your main website would literally take the user to a completely different domain string in their browser.
+
+Your HTML link on example.com would look like this:
+
+HTML
+<!-- You have to specify the full URL because it's a completely different domain -->
+<a href="https://contact.example.com">Contact Us</a>
+The User Experience with this Approach
+The user sits on [https://example.com](https://example.com) (Main App).
+
+They click "Contact Us".
+
+The browser address bar changes completely to [https://contact.example.com](https://contact.example.com).
+
+Route 53 routes this new domain to your second AWS Load Balancer, which talks to your contact pods.
+
+Is this a bad thing?
+Not necessarily! Many massive companies do this. For example:
+
+Google: Uses mail.google.com and docs.google.com.
+
+Blog sites: Many companies host their main marketing site on company.com but host their blog container on blog.company.com.
+
+The bottom line: If you are comfortable with your contact page having contact. at the front of the URL, the Route 53 + Multiple Load Balancer approach is incredibly straightforward to manage. If you absolutely want it to look like a single unified website ([example.com/contact](https://example.com/contact)), stick with the Ingress (ALB) approach!
+
+
+Flow 1: Path-Based Routing ([example.com/contact](https://example.com/contact)) 👈 What we discussed first
+
+If you want paths (one shared domain name), you do not use type: LoadBalancer for your main-app or contact-app services. You leave them as internal ClusterIP or NodePort.
+
+1) Your Manifests: You deploy the pods $\rightarrow$ you put ClusterIP services in front of them $\rightarrow$ you apply the Ingress file.
+2) AWS Action: The AWS Load Balancer Controller reads the Ingress file and automatically builds one single Application Load Balancer (ALB) in your AWS Console.
+3) Route 53 Connection: You go to Route 53 and create one A-Record Alias pointing your domain (example.com) to that ALB's DNS name.
+4) Traffic Flow: User hits [example.com/contact](https://example.com/contact) $\rightarrow$ Route 53 sends them to the ALB $\rightarrow$ The ALB looks at the /contact path and forwards the traffic internally to your contact service.
+
+
+
+
+Flow 2: Subdomain Routing (contact.example.com)If you change your app service files to type: LoadBalancer, you completely bypass and remove the Ingress file.
+
+1) Your Manifests: You deploy the pods $\rightarrow$ you put type: LoadBalancer services in front of them. (No Ingress file is used).
+2) AWS Action: AWS sees type: LoadBalancer and automatically builds two separate Network Load Balancers (NLBs) in your AWS Console (one for the main app, one for contact).
+3) Route 53 Connection: You must create two separate A-Record Aliases in Route 53:example.com $\rightarrow$ points to Main App's NLB.contact.example.com $\rightarrow$ points to Contact App's NLB.
+4) Traffic Flow: User hits contact.example.com $\rightarrow$ Route 53 sends them straight to the Contact NLB $\rightarrow$ The NLB sends them straight to the contact pods.
+
+Summary 
+Rule of ThumbIf you see Ingress in your code $\rightarrow$ Your application services should be internal (ClusterIP), and AWS creates one ALB for Route 53 to point to.If you see type: LoadBalancer on your application services $\rightarrow$ You don't use an Ingress file, and AWS creates multiple LBs requiring multiple Route 53 records.
+
+
+
+## host-based
+Host-based routing (often called Virtual Hosting) works by splitting traffic based on the domain name (host) the user types into their browser, rather than the path after the slash.
+
+Instead of routing [example.com/blog](https://example.com/blog), you route completely distinct domains like blog.example.com or app.com to different containers, all while using just one single AWS Application Load Balancer (ALB)!
+
+How it works in the Background
+When a browser sends an HTTP request, it automatically includes a hidden piece of metadata called the Host header.
+
+If a user types blog.example.com, the browser sends: Host: blog.example.com.
+
+The ALB intercepts this header and matches it against your Ingress rules to determine which backend container should handle the request.
+
+The Kubernetes Ingress Manifest
+To switch our previous demo from path-based to host-based routing, you change the host line in your Ingress manifest. Here is exactly how it looks:
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: host-ingress
+  annotations:
+    kubernetes.io/ingress.class: alb # For AWS ALB
+    alb.ingress.kubernetes.io/scheme: internet-facing
+spec:
+  rules:
+  - host: app.example.com         # 👈 The rule for the first domain
+    http:
+      paths:
+      - path: /                   # Catch everything on this domain
+        pathType: Prefix
+        backend:
+          service:
+            name: main-service
+            port:
+              number: 80
+  - host: contact.example.com     # 👈 The rule for the second domain
+    http:
+      paths:
+      - path: /                   # Catch everything on this domain
+        pathType: Prefix
+        backend:
+          service:
+            name: contact-service
+            port:
+              number: 80
+
+How you connect this to AWS and Route 53
+This is where the magic of saving money happens. Instead of creating multiple load balancers, you create multiple Route 53 records pointing to the same single ALB:
+
+You apply the Ingress file above.
+The AWS Load Balancer Controller provisions one single ALB.
+You go to Route 53 and create two separate A-Record Aliases:
+Record #1: app.example.com $\rightarrow$ Points to the ALB.
+Record #2: contact.example.com $\rightarrow$ Points to the exact same ALB.
+
+Summary: Which one should you choose?
+
+Path-Based ([example.com/contact](https://example.com/contact)): Best if your application is a tightly coupled unified system where everything looks and feels like a single website.
+
+Host-Based (contact.example.com): Best if you are hosting completely independent microservices, multi-tenant applications (like giving every customer their own customer.your-app.com), or separating a blog/marketing site from your core application code.
+
+
+
+### sample ingress path-based routing file
+
+apiVersion: networking.k8s.io/v1 # Networking API.
+
+kind: Ingress # Type of Kubernetes object.
+
+metadata:
+  name: company-ingress
+
+spec:
+
+  rules: # defines routing rules
+
+  - http:
+
+      paths:
+
+      - path: /api # if someone visits example.com/api
+
+        pathType: Prefix
+
+        backend: # destination incase someone visits example.com/api
+
+          service:
+
+            name: backend-service # target service name that receives traffic
+
+            port:
+
+              number: 80
+
+
+### sample ingress host-based routing file
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+
+spec:
+
+  rules:
+
+  - host: www.company.com
+
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+
+        backend:
+          service:
+            name: frontend-service
+            port:
+              number: 80
+
+  - host: api.company.com
+
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+
+        backend:
+          service:
+            name: backend-service
+            port:
+              number: 80
+
+
+## structure 
+                 Internet
+                     │
+                     ▼
+            api.company.com
+          admin.company.com
+           www.company.com
+                     │
+                     ▼
+             SAME ALB
+                     │
+                     ▼
+                Ingress
+                     │
+        ┌────────────┼────────────┐
+        ▼            ▼            ▼
+Frontend Svc   Backend Svc   Admin Svc
+        ▼            ▼            ▼
+ Frontend     Backend Pods   Admin Pods
+    Pods
+
+
+
+
+# lesson on autoscaling with HPA
+The HPA Tolerance Rule — Kubernetes built this in on purpose to prevent "flapping" (pods constantly scaling up and down).
+
+HPA checks the metrics every 15 seconds by default. If the metric is fluctuating around the target value (e.g., 50%), it will not scale up or down to avoid instability.
+
+For example, if your target is 50% CPU and the average CPU is 49%, HPA won't scale down because it's within the tolerance range (typically ±10% of the target).
+
+This prevents unnecessary scaling actions due to minor fluctuations in metrics.
+
+The Rule:
+HPA will NOT scale if the CPU deviation is within 10% of the target.
+
+The formula it uses:
+
+deviation = (current - target) / target
+
+If deviation ≤ 10%, HPA says "close enough, don't scale".
+
+Your first attempt (target: 20%):
+
+current = 22%
+deviation = (22 - 20) / 20 = 0.10 = 10%
+
+Exactly at the boundary → HPA ignored it → no scaling
+
+Your second attempt (target: 10%):
+
+current = 22%
+deviation = (22 - 10) / 10 = 1.2 = 120%
+
+Way above 10% tolerance → HPA scaled immediately → 7 pods
+
+Why does this tolerance exist?
+
+Imagine CPU bouncing between 19% and 21% every few seconds. Without tolerance, HPA would:
+
+Scale up at 21%
+
+Scale down at 19%
+
+Scale up again at 21%
+
+...forever
+
+That constant pod creation/deletion would actually hurt your app. The 10% buffer keeps things stable.
+
+The lesson for your students:
+
+Don't set your target too close to your normal CPU usage. Leave a comfortable gap so HPA has room to react before hitting the tolerance boundary.
+
+
+
+
+
+## sample HPA yaml file
+
+apiVersion: autoscaling/v2
+
+kind: HorizontalPodAutoscaler
+
+metadata:
+  name: frontend-hpa
+
+spec:
+
+  scaleTargetRef: # what it should scale
+
+    apiVersion: apps/v1
+
+    kind: Deployment # The object type to scale
+
+    name: frontend # The name of the deployment file to scale
+
+  minReplicas: 2 # Number of pods should never go below 2 pods
+
+  maxReplicas: 10 # Maximum number of pods it can scale up to
+
+  metrics:
+
+  - type: Resource
+
+    resource:
+
+      name: cpu
+
+      target:
+
+        type: Utilization
+
+        averageUtilization: 50 # means the Target CPU = 50% and when exceeds target, scale up and when CPU drops, scale down
+
+# -----
+# hpa.yml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nginx-deployment  # ← [D] must match deployment name
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50
+
+
+# autoscaling with deployment file and service
+apiVersion: autoscaling/v2
+
+kind: HorizontalPodAutoscaler
+
+metadata:
+  name: frontend-hpa
+
+spec:
+
+  scaleTargetRef: # what it should scale
+
+    apiVersion: apps/v1
+
+    kind: Deployment # The object type to scale
+
+    name: nginx-deployment # The name of the deployment file to scale
+
+  minReplicas: 3 # Number of pods should never go below 3 pods
+
+  maxReplicas: 10 # Maximum number of pods it can scale up to
+
+  metrics:
+
+  - type: Resource
+
+    resource:
+
+      name: cpu
+
+      target:
+
+        type: Utilization
+
+        averageUtilization: 10 # means the Target CPU = 50% and when exceeds target, scale up and when CPU drops, scale down
+
+#service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-service     # ← [C] use this name in load generator
+spec:
+  type: NodePort
+  selector:
+    app: nginx            # ← [A] must match deployment label
+  ports:
+  - port: 80
+    targetPort: 80
+    nodePort: 31555
+
+
+# deployment.yaml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx          # ← [A]
+  template:
+    metadata:
+      labels:
+        app: nginx        # ← [A]
+    spec:
+      containers:
+      - name: nginx
+        image: nginx
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: "100m"   # ← [B] HPA needs this . If you don't set requests.cpu, HPA has no reference point. It knows a pod is using 21m CPU but it can't calculate a percentage because:
+          limits:
+            cpu: "200m"
+
+# Now HPA has a number to compare against your averageUtilization target.
+# Think of it this way:
+
+requests.cpu is like a contract you make with Kubernetes:
+
+You say "this pod needs 100m CPU to run normally"
+
+HPA watches actual usage against that contract
+
+If actual usage is 80% of the contract → getting busy → scale up
+
+If actual usage is 20% of the contract → too idle → scale down
+
+# limits.cpu is different — that's just a hard ceiling to prevent one pod from consuming all node CPU. HPA doesn't use it for calculations at all.
+
+# So in summary:
+
+requests.cpu → HPA uses this as the baseline for % calculation
+
+limits.cpu → HPA ignores this, it's just a resource cap
+
+
+# deployment process
+kubectl apply -f deployment.yml   # 1. deployment must exist first
+kubectl apply -f service.yml      # 3. Service third, it needs the deployment to target
+kubectl apply -f hpa.yml          # 4. HPA fourth, it needs the service to target
+
+# To simulate high CPU and watch HPA scale up in real time:
+# watch HPA in real time (run this in one terminal)
+kubectl get hpa -w
+
+# install Metrics Server on Killercoda even on cloud providers (EKS, GKE, AKS) because it is not installed by default:
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+
+# Then patch it to work in Killercoda (it needs --kubelet-insecure-tls flag):
+kubectl patch deployment metrics-server -n kube-system --type='json' -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
+#Wait about 30 seconds then verify:
+kubectl get pods -n kube-system | grep metrics-server
+
+# # in a second terminal, stress the pods
+# kubectl run load-generator --image=busybox --restart=Never -- /bin/sh -c "while true; do wget -q -O- http://nginx-deployment; done"
+
+# Then test with load generator using the correct service name:
+kubectl run load-generator \
+  --image=busybox \
+  --restart=Never \
+  -- /bin/sh -c "timeout 300 sh -c 'while true; do wget -q -O- http://nginx-service; done'"
+
+# delete the load generator pod after testing:
+kubectl delete pod load-generator
+
+
+Traffic stops → CPU drops → HPA recalculates every 15 seconds:
+But it won't scale down immediately — HPA has a 5 minute scale-down stabilization window built in.
+
+Why 5 minutes?
+
+Same reason as the tolerance — prevent flapping. Imagine:
+
+Traffic drops → scale down to 3 pods
+
+Traffic spikes again → scale up to 7 pods
+
+Traffic drops → scale down again
+
+...forever
+
+The 5 minute window says "stay at current replicas unless CPU has been low for 5 full minutes consistently".
+# Your numbers at the time of scaling:
+currentReplicas      = 3
+currentUtilization   = 22%
+targetUtilization    = 10%
+
+desiredReplicas = ceil(3 * (22 / 10))
+desiredReplicas = ceil(3 * 2.2)
+desiredReplicas = ceil(6.6)
+desiredReplicas = 7
+
+ceil(3 * current/10) > 10
+ 
+
+# SUMMARY
+CPU usage across all frontend pods > 50%
+    → HPA adds more pods (up to maximum of 10) ✅
+
+CPU usage across all frontend pods < 50%
+    → HPA removes pods (down to minimum of 2) ✅
+
+Always keeps at least 2 pods running
+no matter how low the CPU is ✅
+
