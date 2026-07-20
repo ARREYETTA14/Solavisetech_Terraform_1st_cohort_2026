@@ -611,6 +611,7 @@ After that, verify Cluster is Running:
 ```bash
 kubectl get nodes
 ```
+
 You should see:
 
 ```plaintext
@@ -620,6 +621,7 @@ fargate-ip-xxx.compute.internal     Ready    <none>
 
 **IMPORTANT:** Tag public subnets so the Load Balancer can find them.
 Only tag subnets that meet BOTH conditions:
+
 1. CIDR starts with 192.168.x.x (EKS VPC, not default VPC)
 2. Public column shows True
 Ignore all 172.31.x.x subnets as they belong to the default VPC
@@ -637,7 +639,17 @@ aws ec2 create-tags \
   --resources <public-subnet-id-1> <public-subnet-id-2> <public-subnet-id-3> \
   --tags Key=kubernetes.io/role/elb,Value=1 \
   --region sa-east-1
+
+# verify it is tagged
+aws ec2 describe-subnets \
+  --subnet-ids subnet-0d7fdb47eebc4514e subnet-000b0362ee35cdac5 subnet-0f5972f12f30d46b5 \
+  --query 'Subnets[*].{ID:SubnetId,Tags:Tags}' \
+  --region sa-east-1 \
+  --output table
+
 ```
+
+
 
 ## STEP 9: INSTALL AWS LOAD BALANCER CONTROLLER
 
@@ -654,6 +666,7 @@ aws-load-balancer-type: "external"        → use AWS Load Balancer Controller
 aws-load-balancer-nlb-target-type: "ip"  → target pods by IP not instance
 aws-load-balancer-scheme: "internet-facing" → accessible from internet
 ```
+
 ```bash
 # 1. download latest iam policy
 curl -O https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/main/docs/install/iam_policy.json
@@ -718,8 +731,11 @@ eksctl create fargateprofile \
   --name restaurant-profile \
   --namespace restaurant \
   --region sa-east-1
+
+# it takes about 2-3 minutes
 ```
-**Change region as per your desired working region**
+
+**Change ```region``` as per your desired working region**
 
 Create the Namespace:
 
@@ -874,7 +890,7 @@ spec:
     spec:
       containers:
       - name: backend
-        image: 932877337538.dkr.ecr.sa-east-1.amazonaws.com/restaurant-backend:latest
+        image: <your-account-id>.dkr.ecr.sa-east-1.amazonaws.com/restaurant-backend:latest
         ports:
         - containerPort: 5000
         envFrom:
@@ -924,7 +940,7 @@ spec:
     spec:
       containers:
       - name: frontend
-        image: 932877337538.dkr.ecr.sa-east-1.amazonaws.com/restaurant-frontend:latest
+        image: <your-account-id>.dkr.ecr.sa-east-1.amazonaws.com/restaurant-frontend:latest
         ports:
         - containerPort: 80
 ```
@@ -1132,3 +1148,5 @@ EKS Cluster (restaurant-cluster)
                                     User Browser
 
 ```
+
+
